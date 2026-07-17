@@ -23,6 +23,7 @@ Los cambios se agrupan en las siguientes categorías:
 
 ### Añadido
 
+- Enlace simbólico a las skills transversales y de dominio de home-assistant en el directorio `.agent/skills`.
 - Fichero `CONTRIBUTING.md` con el flujo de trabajo Trunk Based Development,
   convenciones de commits, guía de Pull Requests y buenas prácticas para
   desarrollo asistido con IA.
