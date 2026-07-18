@@ -4,6 +4,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch, ANY
 from typing import Any
 from dataclasses import dataclass
+from datetime import datetime, timezone, date
 from nova_event_bus import (
     EventBus,
     Event,
@@ -252,3 +253,84 @@ async def test_unsubscribe_success():
         with pytest.raises(EventBusError) as excinfo:
             await bus.unsubscribe(sub_id)
         assert "does not exist" in str(excinfo.value)
+
+@event("test.client.datetime_event")
+@dataclass
+class ClientDateTimeEvent(Event):
+    timestamp: datetime
+    created_date: date
+    optional_timestamp: datetime | None
+
+@pytest.mark.asyncio
+async def test_publish_datetime_serialization_success():
+    with patch("nova_event_bus.client.NatsClient") as MockNatsClient:
+        mock_client_instance = MockNatsClient.return_value
+        mock_client_instance.is_connected = True
+        mock_client_instance.connect = AsyncMock()
+        mock_client_instance.publish = AsyncMock()
+        
+        bus = EventBus()
+        await bus.connect()
+        
+        dt_val = datetime(2026, 7, 18, 11, 27, 58, 649314, tzinfo=timezone.utc)
+        date_val = date(2026, 7, 18)
+        evt = ClientDateTimeEvent(timestamp=dt_val, created_date=date_val, optional_timestamp=None)
+        await bus.publish(evt)
+        
+        mock_client_instance.publish.assert_called_once()
+        args, kwargs = mock_client_instance.publish.call_args
+        assert args[0] == "test.client.datetime_event"
+        
+        published_data = json.loads(args[1].decode("utf-8"))
+        assert published_data["type"] == "ClientDateTimeEvent"
+        assert published_data["payload"]["timestamp"] == dt_val.isoformat()
+        assert published_data["payload"]["created_date"] == date_val.isoformat()
+        assert published_data["payload"]["optional_timestamp"] is None
+
+@pytest.mark.asyncio
+async def test_subscribe_datetime_deserialization_success():
+    with patch("nova_event_bus.client.NatsClient") as MockNatsClient:
+        mock_client_instance = MockNatsClient.return_value
+        mock_client_instance.is_connected = True
+        mock_client_instance.connect = AsyncMock()
+        mock_client_instance.subscribe = AsyncMock()
+        
+        bus = EventBus()
+        callback_called = asyncio.Event()
+        received_evt = None
+        
+        async def callback(evt):
+            nonlocal received_evt
+            received_evt = evt
+            callback_called.set()
+            
+        await bus.connect()
+        sub_id = await bus.subscribe(ClientDateTimeEvent, callback)
+        
+        # Extract the handler function registered to NATS client
+        args, kwargs = mock_client_instance.subscribe.call_args
+        nats_handler = kwargs.get("cb") or args[1]
+        
+        # Simulate receiving a message with ISO strings
+        msg_mock = MagicMock()
+        # Test offset parsing and Z suffix parsing
+        dt_val = datetime(2026, 7, 18, 11, 27, 58, 649314, tzinfo=timezone.utc)
+        msg_mock.data = json.dumps({
+            "type": "ClientDateTimeEvent",
+            "payload": {
+                "timestamp": "2026-07-18T11:27:58.649314Z",
+                "created_date": "2026-07-18",
+                "optional_timestamp": "2026-07-18T11:27:58.649314+00:00"
+            }
+        }).encode("utf-8")
+        
+        # Call the handler
+        await nats_handler(msg_mock)
+        
+        # Wait for callback execution
+        await asyncio.wait_for(callback_called.wait(), timeout=1.0)
+        assert received_evt is not None
+        assert isinstance(received_evt, ClientDateTimeEvent)
+        assert received_evt.timestamp == dt_val
+        assert received_evt.created_date == date(2026, 7, 18)
+        assert received_evt.optional_timestamp == dt_val

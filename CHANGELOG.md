@@ -19,6 +19,11 @@ Los cambios se agrupan en las siguientes categorías:
 
 ---
 
+## [1.1.0] - 2026-07-18
+
+### Corregido
+- Soporte para serialización de campos `datetime` y `date` a cadenas de texto ISO-8601 al publicar eventos, y reconstrucción automática a objetos `datetime`/`date` al recibirlos.
+
 ## [1.0.0] - 2026-07-18
 
 ### Añadido
