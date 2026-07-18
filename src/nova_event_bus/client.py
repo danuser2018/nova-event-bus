@@ -3,6 +3,9 @@ import logging
 import uuid
 from typing import Any, Callable, Awaitable, Dict, Type, Optional
 from dataclasses import asdict
+from datetime import datetime, date
+import dataclasses
+import typing
 from nats.aio.client import Client as NatsClient
 from nova_event_bus.interface import EventBusInterface
 from nova_event_bus.config import EventBusConfig
@@ -65,7 +68,11 @@ class NatsEventBus(EventBusInterface):
                 "type": event_class.__name__,
                 "payload": asdict(event)
             }
-            serialized_payload = json.dumps(event_data).encode("utf-8")
+            def json_serial(obj):
+                if isinstance(obj, (datetime, date)):
+                    return obj.isoformat()
+                raise TypeError(f"Type {type(obj)} not serializable")
+            serialized_payload = json.dumps(event_data, default=json_serial).encode("utf-8")
         except (TypeError, OverflowError) as e:
             raise EventBusPayloadError(f"Payload serialization failed for: {event}") from e
         
@@ -93,6 +100,52 @@ class NatsEventBus(EventBusInterface):
                 if event_type_name != expected_class.__name__:
                     logger.warning(f"Received event type '{event_type_name}' does not match registered class '{expected_class.__name__}' on subject '{subject}'")
                     return
+                
+                # Convert string fields back to datetime/date objects if the dataclass fields expect them
+                if dataclasses.is_dataclass(expected_class):
+                    for field in dataclasses.fields(expected_class):
+                        field_name = field.name
+                        if field_name in payload:
+                            field_value = payload[field_name]
+                            if isinstance(field_value, str):
+                                type_hint = field.type
+                                target_type = None
+                                if type_hint is datetime:
+                                    target_type = datetime
+                                elif type_hint is date:
+                                    target_type = date
+                                else:
+                                    origin = getattr(type_hint, "__origin__", None)
+                                    if origin is typing.Union:
+                                        for arg in getattr(type_hint, "__args__", []):
+                                            if arg is datetime:
+                                                target_type = datetime
+                                                break
+                                            elif arg is date:
+                                                target_type = date
+                                                break
+                                    elif type(type_hint).__name__ == "UnionType":
+                                        for arg in getattr(type_hint, "__args__", []):
+                                            if arg is datetime:
+                                                target_type = datetime
+                                                break
+                                            elif arg is date:
+                                                target_type = date
+                                                break
+                                
+                                if target_type is datetime:
+                                    try:
+                                        val_str = field_value
+                                        if val_str.endswith("Z"):
+                                            val_str = val_str[:-1] + "+00:00"
+                                        payload[field_name] = datetime.fromisoformat(val_str)
+                                    except ValueError:
+                                        pass
+                                elif target_type is date:
+                                    try:
+                                        payload[field_name] = date.fromisoformat(field_value)
+                                    except ValueError:
+                                        pass
                 
                 event_instance = expected_class(**payload)
             except Exception as e:
