@@ -19,7 +19,7 @@ Los cambios se agrupan en las siguientes categorías:
 
 ---
 
-## [Sin publicar]
+## [1.0.0] - 2026-07-18
 
 ### Añadido
 
@@ -28,6 +28,11 @@ Los cambios se agrupan en las siguientes categorías:
   convenciones de commits, guía de Pull Requests y buenas prácticas para
   desarrollo asistido con IA.
 - Fichero `CHANGELOG.md` con el formato Keep a Changelog v1.1.0 en castellano.
+- Clase base `Event` y decorador `@event` para el registro estático de eventos tipados vinculados a subjects de NATS.
+- Interfaz abstracta `EventBusInterface` y clase de configuración `EventBusConfig` con carga desde variables de entorno.
+- Cliente concreto `NatsEventBus` (y su alias unificado `EventBus`) implementando publicación, suscripción asíncrona, deserialización automática y reconexión resiliente a NATS.
+- Suite completa de pruebas unitarias cubriendo la interfaz, el registro de eventos y simulando el comportamiento de NATS con mocks.
+- Workflow de GitHub Actions `.github/workflows/pr-tests.yml` para validación automatizada de tests en PRs.
 
 ---
 
